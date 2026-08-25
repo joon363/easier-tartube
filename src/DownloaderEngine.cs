@@ -82,6 +82,15 @@ namespace EasierTartube
             arguments.Append("--newline ");
             arguments.Append("--ignore-errors ");
             arguments.Append("--no-mtime ");
+            arguments.Append("--no-overwrites ");
+            arguments.Append("--continue ");
+
+            // Archive file to ensure already-downloaded videos are skipped instantly without re-downloading
+            string archiveFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "EasierTartube", "downloaded_archive.txt");
+            arguments.AppendFormat("--download-archive \"{0}\" ", archiveFile);
+
+            // Normalize base directory path
+            string baseDir = job.OutputDirectory.TrimEnd('\\', '/');
 
             // If it's explicitly a playlist URL or channel, download whole playlist; otherwise don't force single video blocking
             bool isPlaylist = job.Url.IndexOf("playlist?list=", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -92,14 +101,14 @@ namespace EasierTartube
             if (isPlaylist)
             {
                 arguments.Append("--yes-playlist ");
-                // Playlist output template with index prefix if part of playlist
-                string outTemplate = Path.Combine(job.OutputDirectory, "%(playlist_title,playlist)s", "%(playlist_index&{:02d} - |)s%(title)s [%(id)s].%(ext)s");
+                // Form template using standard string concatenation to prevent Path.Combine CheckInvalidPathChars exception
+                string outTemplate = baseDir + @"\%(playlist_title,playlist)s\%(playlist_index&{:02d} - |)s%(title)s [%(id)s].%(ext)s";
                 arguments.AppendFormat("--output \"{0}\" ", outTemplate);
             }
             else
             {
                 arguments.Append("--no-playlist ");
-                string outTemplate = Path.Combine(job.OutputDirectory, "%(title)s [%(id)s].%(ext)s");
+                string outTemplate = baseDir + @"\%(title)s [%(id)s].%(ext)s";
                 arguments.AppendFormat("--output \"{0}\" ", outTemplate);
             }
 
