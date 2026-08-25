@@ -95,32 +95,36 @@ namespace EasierTartube
             }
 
             // Apply format choices matching tartube / yt-dlp best practices
+            // Premiere Pro & standard NLE compatibility: H.264 (avc1/h264) video + AAC/M4A audio in MP4 container
             switch (job.FormatOption)
             {
                 case "Audio Only (MP3)":
                     arguments.Append("-x --audio-format mp3 --audio-quality 0 ");
                     break;
+                case "Audio Only (M4A/AAC)":
                 case "Audio Only (M4A)":
                     arguments.Append("-x --audio-format m4a ");
                     break;
-                case "Audio Only (Best)":
-                    arguments.Append("-x ");
+                case "Audio Only (Best/WAV)":
+                    arguments.Append("-x --audio-format wav ");
                     break;
+                case "1080p (MP4 - Premiere/H.264)":
                 case "1080p (MP4/Best)":
-                    arguments.Append("-f \"bestvideo[height<=1080]+bestaudio/best[height<=1080]/best\" --merge-output-format mp4 ");
+                    arguments.Append("-f \"bv*[vcodec^=avc1][height<=1080]+ba*[acodec^=mp4a]/bv*[height<=1080]+ba/b[height<=1080]/best\" --recode-video mp4 ");
                     break;
+                case "720p (MP4 - Premiere/H.264)":
                 case "720p (MP4/Best)":
-                    arguments.Append("-f \"bestvideo[height<=720]+bestaudio/best[height<=720]/best\" --merge-output-format mp4 ");
+                    arguments.Append("-f \"bv*[vcodec^=avc1][height<=720]+ba*[acodec^=mp4a]/bv*[height<=720]+ba/b[height<=720]/best\" --recode-video mp4 ");
                     break;
+                case "480p (MP4 - Premiere/H.264)":
                 case "480p (MP4/Best)":
-                    arguments.Append("-f \"bestvideo[height<=480]+bestaudio/best[height<=480]/best\" --merge-output-format mp4 ");
+                    arguments.Append("-f \"bv*[vcodec^=avc1][height<=480]+ba*[acodec^=mp4a]/bv*[height<=480]+ba/b[height<=480]/best\" --recode-video mp4 ");
                     break;
-                case "360p (MP4/Best)":
-                    arguments.Append("-f \"bestvideo[height<=360]+bestaudio/best[height<=360]/best\" --merge-output-format mp4 ");
-                    break;
+                case "Best Quality (Default / H.264 MP4)":
                 case "Best Quality (Default)":
                 default:
-                    arguments.Append("-f \"bestvideo+bestaudio/best\" --merge-output-format mp4 ");
+                    // Prefer H.264 + AAC first (no re-encoding needed), if unavailable fallback to best quality and recode to standard MP4 (H.264/AAC)
+                    arguments.Append("-f \"bv*[vcodec^=avc1]+ba*[acodec^=mp4a]/bv*+ba/b\" --recode-video mp4 ");
                     break;
             }
 

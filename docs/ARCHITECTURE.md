@@ -43,20 +43,23 @@ It adopts the proven core format mappings and media processing strategies from *
 
 ---
 
-## 3. Format Presets & Argument Mapping
+## 3. Format Presets & Premiere Pro Compatibility (H.264 / AAC)
 
-Following the format handling found in Tartube and yt-dlp:
+By default, YouTube serves high-resolution streams in **VP9 / AV01 / Opus** inside `.webm` or `.mkv` wrappers, which Adobe Premiere Pro, DaVinci Resolve, and standard video editors cannot import without errors.
+
+Easier Tartube solves this by:
+1. Prioritizing native **H.264 (`avc1`) video + AAC (`mp4a`) audio** streams directly.
+2. If YouTube only provides VP9/AV01 for that resolution, automatically recoding to standard **H.264 MP4 (`--recode-video mp4`)** so it imports directly into Premiere Pro with zero codec issues.
 
 | Format Selector Option | Arguments Passed to `yt-dlp` |
 |---|---|
-| **Best Quality (Default)** | `-f "bestvideo+bestaudio/best" --merge-output-format mp4` |
-| **1080p (MP4/Best)** | `-f "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best" --merge-output-format mp4` |
-| **720p (MP4/Best)** | `-f "bestvideo[height<=720]+bestaudio/best[height<=720]/best" --merge-output-format mp4` |
-| **480p (MP4/Best)** | `-f "bestvideo[height<=480]+bestaudio/best[height<=480]/best" --merge-output-format mp4` |
-| **360p (MP4/Best)** | `-f "bestvideo[height<=360]+bestaudio/best[height<=360]/best" --merge-output-format mp4` |
+| **Best Quality (Default / H.264 MP4)** | `-f "bv*[vcodec^=avc1]+ba*[acodec^=mp4a]/bv*+ba/b" --recode-video mp4` |
+| **1080p (MP4 - Premiere/H.264)** | `-f "bv*[vcodec^=avc1][height<=1080]+ba*[acodec^=mp4a]/bv*[height<=1080]+ba/b[height<=1080]/best" --recode-video mp4` |
+| **720p (MP4 - Premiere/H.264)** | `-f "bv*[vcodec^=avc1][height<=720]+ba*[acodec^=mp4a]/bv*[height<=720]+ba/b[height<=720]/best" --recode-video mp4` |
+| **480p (MP4 - Premiere/H.264)** | `-f "bv*[vcodec^=avc1][height<=480]+ba*[acodec^=mp4a]/bv*[height<=480]+ba/b[height<=480]/best" --recode-video mp4` |
 | **Audio Only (MP3)** | `-x --audio-format mp3 --audio-quality 0` |
-| **Audio Only (M4A)** | `-x --audio-format m4a` |
-| **Audio Only (Best)** | `-x` |
+| **Audio Only (M4A/AAC)** | `-x --audio-format m4a` |
+| **Audio Only (Best/WAV)** | `-x --audio-format wav` |
 
 ---
 

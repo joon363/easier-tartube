@@ -115,14 +115,13 @@ namespace EasierTartube
 
             _cmbFormat.Items.AddRange(new object[]
             {
-                "Best Quality (Default)",
-                "1080p (MP4/Best)",
-                "720p (MP4/Best)",
-                "480p (MP4/Best)",
-                "360p (MP4/Best)",
+                "Best Quality (Default / H.264 MP4)",
+                "1080p (MP4 - Premiere/H.264)",
+                "720p (MP4 - Premiere/H.264)",
+                "480p (MP4 - Premiere/H.264)",
                 "Audio Only (MP3)",
-                "Audio Only (M4A)",
-                "Audio Only (Best)"
+                "Audio Only (M4A/AAC)",
+                "Audio Only (Best/WAV)"
             });
             _cmbFormat.SelectedIndex = 0;
 
