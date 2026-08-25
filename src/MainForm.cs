@@ -274,17 +274,10 @@ namespace EasierTartube
             };
             _btnBrowseFolder.Click += (s, e) =>
             {
-                using (var fbd = new FolderBrowserDialog())
+                string selected = ShowModernFolderPicker(_txtTargetFolder.Text);
+                if (!string.IsNullOrEmpty(selected))
                 {
-                    fbd.Description = "Select Download Destination Folder";
-                    if (Directory.Exists(_txtTargetFolder.Text))
-                    {
-                        fbd.SelectedPath = _txtTargetFolder.Text;
-                    }
-                    if (fbd.ShowDialog(this) == DialogResult.OK)
-                    {
-                        _txtTargetFolder.Text = fbd.SelectedPath;
-                    }
+                    _txtTargetFolder.Text = selected;
                 }
             };
 
@@ -821,5 +814,60 @@ namespace EasierTartube
                 }
             }
         }
+
+        private string ShowModernFolderPicker(string initialPath)
+        {
+            try
+            {
+                using (var ofd = new OpenFileDialog())
+                {
+                    ofd.Title = "Select Download Destination Folder";
+                    ofd.CheckFileExists = false;
+                    ofd.CheckPathExists = true;
+                    ofd.FileName = "Folder Selection";
+                    ofd.Filter = "Folders|no.files";
+                    if (!string.IsNullOrEmpty(initialPath) && Directory.Exists(initialPath))
+                    {
+                        ofd.InitialDirectory = initialPath;
+                    }
+
+                    // Use Reflection to set FOS_PICKFOLDERS (0x00000020) on modern Vista/Win10/11 file dialog
+                    var type = typeof(FileDialog);
+                    var method = type.GetMethod("CreateVistaDialog", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    if (method != null)
+                    {
+                        var dialog = method.Invoke(ofd, null);
+                        var methodOptions = dialog.GetType().GetMethod("GetOptions");
+                        uint options = (uint)methodOptions.Invoke(dialog, null);
+                        dialog.GetType().GetMethod("SetOptions").Invoke(dialog, new object[] { options | 0x00000020 });
+
+                        var methodShow = type.GetMethod("RunDialogVista", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                        bool ok = (bool)methodShow.Invoke(ofd, new object[] { this.Handle });
+                        if (ok)
+                        {
+                            return ofd.FileName;
+                        }
+                        return null;
+                    }
+                }
+            }
+            catch { }
+
+            // Fallback to standard FolderBrowserDialog
+            using (var fbd = new FolderBrowserDialog())
+            {
+                fbd.Description = "Select Download Destination Folder";
+                if (!string.IsNullOrEmpty(initialPath) && Directory.Exists(initialPath))
+                {
+                    fbd.SelectedPath = initialPath;
+                }
+                if (fbd.ShowDialog(this) == DialogResult.OK)
+                {
+                    return fbd.SelectedPath;
+                }
+            }
+            return null;
+        }
     }
 }
+

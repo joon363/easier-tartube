@@ -80,13 +80,28 @@ namespace EasierTartube
 
             var arguments = new StringBuilder();
             arguments.Append("--newline ");
-            arguments.Append("--no-playlist "); // Single item per box by default, or safe mode
             arguments.Append("--ignore-errors ");
             arguments.Append("--no-mtime ");
 
-            // Output template
-            string outTemplate = Path.Combine(job.OutputDirectory, "%(title)s [%(id)s].%(ext)s");
-            arguments.AppendFormat("--output \"{0}\" ", outTemplate);
+            // If it's explicitly a playlist URL or channel, download whole playlist; otherwise don't force single video blocking
+            bool isPlaylist = job.Url.IndexOf("playlist?list=", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             job.Url.IndexOf("/playlist", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             job.Url.IndexOf("/channel/", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             job.Url.IndexOf("/videos", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            if (isPlaylist)
+            {
+                arguments.Append("--yes-playlist ");
+                // Playlist output template with index prefix if part of playlist
+                string outTemplate = Path.Combine(job.OutputDirectory, "%(playlist_title,playlist)s", "%(playlist_index&{:02d} - |)s%(title)s [%(id)s].%(ext)s");
+                arguments.AppendFormat("--output \"{0}\" ", outTemplate);
+            }
+            else
+            {
+                arguments.Append("--no-playlist ");
+                string outTemplate = Path.Combine(job.OutputDirectory, "%(title)s [%(id)s].%(ext)s");
+                arguments.AppendFormat("--output \"{0}\" ", outTemplate);
+            }
 
             // FFmpeg location if known
             if (!string.IsNullOrEmpty(ffmpegDir))
