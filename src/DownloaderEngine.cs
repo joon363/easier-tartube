@@ -1,0 +1,270 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace EasierTartube
+{
+    public class DownloadJob
+    {
+        public string Url { get; set; }
+        public string FormatOption { get; set; }
+        public string OutputDirectory { get; set; }
+        public int RowIndex { get; set; }
+    }
+
+    public class ProgressUpdateEventArgs : EventArgs
+    {
+        public DownloadJob Job { get; set; }
+        public double Percentage { get; set; }
+        public string Speed { get; set; }
+        public string ETA { get; set; }
+        public string StatusText { get; set; }
+        public string TotalSize { get; set; }
+    }
+
+    public class JobCompletedEventArgs : EventArgs
+    {
+        public DownloadJob Job { get; set; }
+        public bool Success { get; set; }
+        public string ErrorMessage { get; set; }
+        public string OutputFile { get; set; }
+        public string Title { get; set; }
+    }
+
+    public class DownloaderEngine
+    {
+        private static readonly Regex ProgressRegex = new Regex(@"\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+~?([^\s]+)\s+at\s+([^\s]+)\s+ETA\s+([^\s]+)", RegexOptions.Compiled);
+        private static readonly Regex DestinationRegex = new Regex(@"\[(?:download|Merger|ExtractAudio)\]\s+Destination:\s+(.+)", RegexOptions.Compiled);
+        private static readonly Regex AlreadyDownloadedRegex = new Regex(@"\[download\]\s+(.+)\s+has already been downloaded", RegexOptions.Compiled);
+
+        public event EventHandler<ProgressUpdateEventArgs> ProgressChanged;
+        public event EventHandler<JobCompletedEventArgs> JobCompleted;
+        public event Action<string> LogMessageReceived;
+
+        private Process _currentProcess;
+        private readonly object _processLock = new object();
+        private bool _isCancelled;
+
+        public void Cancel()
+        {
+            _isCancelled = true;
+            lock (_processLock)
+            {
+                if (_currentProcess != null && !_currentProcess.HasExited)
+                {
+                    try
+                    {
+                        _currentProcess.Kill();
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        public async Task<bool> ExecuteJobAsync(DownloadJob job)
+        {
+            _isCancelled = false;
+            string ytDlpPath = DependencyHelper.GetYtDlpPath();
+            if (string.IsNullOrEmpty(ytDlpPath))
+            {
+                OnLog("ERROR: yt-dlp binary not found.");
+                OnJobCompleted(job, false, "yt-dlp executable not found", null, null);
+                return false;
+            }
+
+            string ffmpegDir = DependencyHelper.GetFfmpegDir();
+
+            var arguments = new StringBuilder();
+            arguments.Append("--newline ");
+            arguments.Append("--no-playlist "); // Single item per box by default, or safe mode
+            arguments.Append("--ignore-errors ");
+            arguments.Append("--no-mtime ");
+
+            // Output template
+            string outTemplate = Path.Combine(job.OutputDirectory, "%(title)s [%(id)s].%(ext)s");
+            arguments.AppendFormat("--output \"{0}\" ", outTemplate);
+
+            // FFmpeg location if known
+            if (!string.IsNullOrEmpty(ffmpegDir))
+            {
+                arguments.AppendFormat("--ffmpeg-location \"{0}\" ", ffmpegDir);
+            }
+
+            // Apply format choices matching tartube / yt-dlp best practices
+            switch (job.FormatOption)
+            {
+                case "Audio Only (MP3)":
+                    arguments.Append("-x --audio-format mp3 --audio-quality 0 ");
+                    break;
+                case "Audio Only (M4A)":
+                    arguments.Append("-x --audio-format m4a ");
+                    break;
+                case "Audio Only (Best)":
+                    arguments.Append("-x ");
+                    break;
+                case "1080p (MP4/Best)":
+                    arguments.Append("-f \"bestvideo[height<=1080]+bestaudio/best[height<=1080]/best\" --merge-output-format mp4 ");
+                    break;
+                case "720p (MP4/Best)":
+                    arguments.Append("-f \"bestvideo[height<=720]+bestaudio/best[height<=720]/best\" --merge-output-format mp4 ");
+                    break;
+                case "480p (MP4/Best)":
+                    arguments.Append("-f \"bestvideo[height<=480]+bestaudio/best[height<=480]/best\" --merge-output-format mp4 ");
+                    break;
+                case "360p (MP4/Best)":
+                    arguments.Append("-f \"bestvideo[height<=360]+bestaudio/best[height<=360]/best\" --merge-output-format mp4 ");
+                    break;
+                case "Best Quality (Default)":
+                default:
+                    arguments.Append("-f \"bestvideo+bestaudio/best\" --merge-output-format mp4 ");
+                    break;
+            }
+
+            arguments.AppendFormat("\"{0}\"", job.Url);
+
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = ytDlpPath,
+                Arguments = arguments.ToString(),
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
+            };
+
+            var errorLog = new StringBuilder();
+            string lastDestination = null;
+            string detectedTitle = null;
+
+            OnLog(string.Format("Executing: yt-dlp {0}", arguments));
+
+            bool success = false;
+
+            await Task.Run(() =>
+            {
+                try
+                {
+                    using (var process = new Process { StartInfo = startInfo })
+                    {
+                        lock (_processLock)
+                        {
+                            _currentProcess = process;
+                        }
+
+                        process.OutputDataReceived += (s, e) =>
+                        {
+                            if (string.IsNullOrEmpty(e.Data)) return;
+
+                            OnLog(e.Data);
+
+                            var progressMatch = ProgressRegex.Match(e.Data);
+                            if (progressMatch.Success)
+                            {
+                                double pct;
+                                if (double.TryParse(progressMatch.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out pct))
+                                {
+                                    string size = progressMatch.Groups[2].Value;
+                                    string speed = progressMatch.Groups[3].Value;
+                                    string eta = progressMatch.Groups[4].Value;
+
+                                    OnProgressChanged(job, pct, speed, eta, string.Format("{0}% of {1} at {2} (ETA {3})", pct.ToString("0.0"), size, speed, eta), size);
+                                }
+                            }
+
+                            var destMatch = DestinationRegex.Match(e.Data);
+                            if (destMatch.Success)
+                            {
+                                lastDestination = destMatch.Groups[1].Value.Trim();
+                                detectedTitle = Path.GetFileNameWithoutExtension(lastDestination);
+                            }
+
+                            var alreadyMatch = AlreadyDownloadedRegex.Match(e.Data);
+                            if (alreadyMatch.Success)
+                            {
+                                lastDestination = alreadyMatch.Groups[1].Value.Trim();
+                                detectedTitle = Path.GetFileNameWithoutExtension(lastDestination);
+                                OnProgressChanged(job, 100.0, "Done", "00:00", "Already downloaded", "");
+                            }
+                        };
+
+                        process.ErrorDataReceived += (s, e) =>
+                        {
+                            if (string.IsNullOrEmpty(e.Data)) return;
+                            OnLog("[ERROR] " + e.Data);
+                            errorLog.AppendLine(e.Data);
+                        };
+
+                        process.Start();
+                        process.BeginOutputReadLine();
+                        process.BeginErrorReadLine();
+
+                        process.WaitForExit();
+
+                        success = (process.ExitCode == 0) && !_isCancelled;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errorLog.AppendLine(ex.Message);
+                    success = false;
+                }
+                finally
+                {
+                    lock (_processLock)
+                    {
+                        _currentProcess = null;
+                    }
+                }
+            });
+
+            string finalError = _isCancelled ? "Cancelled by user" : errorLog.ToString().Trim();
+            OnJobCompleted(job, success, finalError, lastDestination, detectedTitle);
+            return success;
+        }
+
+        private void OnProgressChanged(DownloadJob job, double pct, string speed, string eta, string statusText, string totalSize)
+        {
+            if (ProgressChanged != null)
+            {
+                ProgressChanged(this, new ProgressUpdateEventArgs
+                {
+                    Job = job,
+                    Percentage = pct,
+                    Speed = speed,
+                    ETA = eta,
+                    StatusText = statusText,
+                    TotalSize = totalSize
+                });
+            }
+        }
+
+        private void OnJobCompleted(DownloadJob job, bool success, string error, string dest, string title)
+        {
+            if (JobCompleted != null)
+            {
+                JobCompleted(this, new JobCompletedEventArgs
+                {
+                    Job = job,
+                    Success = success,
+                    ErrorMessage = error,
+                    OutputFile = dest,
+                    Title = title
+                });
+            }
+        }
+
+        private void OnLog(string msg)
+        {
+            if (LogMessageReceived != null)
+            {
+                LogMessageReceived(string.Format("[{0:HH:mm:ss}] {1}", DateTime.Now, msg));
+            }
+        }
+    }
+}

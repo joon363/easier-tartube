@@ -1,0 +1,9 @@
+# Binaries & build artifacts
+*.pdb
+*.tmp
+bin/
+obj/
+
+# Windows thumbs / desktop
+Thumbs.db
+desktop.ini
