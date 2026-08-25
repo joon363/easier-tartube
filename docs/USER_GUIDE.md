@@ -17,7 +17,7 @@
 
 ## 2. Building from Source
 
-No installation of Python, pip, Node.js, or heavyweight IDEs is required. Everything compiles using the built-in Microsoft .NET Framework C# compiler that comes pre-installed with Windows.
+Everything compiles using the built-in Microsoft .NET Framework C# compiler that comes pre-installed with Windows.
 
 To build:
 1. Open Command Prompt or PowerShell in the `easier-tartube` directory.

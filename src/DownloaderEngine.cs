@@ -142,6 +142,11 @@ namespace EasierTartube
                 StandardErrorEncoding = Encoding.UTF8
             };
 
+            // Inject bundled bin directory into PATH so yt-dlp can immediately find deno.exe, ffmpeg.exe, and ffprobe.exe
+            string existingPath = startInfo.EnvironmentVariables["PATH"] ?? string.Empty;
+            string appBin = DependencyHelper.AppBinDir;
+            startInfo.EnvironmentVariables["PATH"] = appBin + ";" + existingPath;
+
             var errorLog = new StringBuilder();
             string lastDestination = null;
             string detectedTitle = null;
